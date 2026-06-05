@@ -3,14 +3,36 @@ sqlite:
 
 collect_timeout: 300s
 
-targets:
-  - name: local-sqlite-demo
-    type: clickhouse
-    dsn: "clickhouse://127.0.0.1:19000"
-    collect_timeout: 5s
+# daemon 模式下各定时任务的调度配置
+jobs:
+  storage:
+    enabled: true
+    interval: 1h      # 每小时采集一次存储指标
 
-  - name: local-mongo-demo
+  query_log:
+    enabled: true
+    interval: 1h      # 每小时采集一次查询日志
+    slow_ms: 100      # 仅采集执行时间 >= 100ms 的查询；0 表示采集全部
+
+  field_util:
+    enabled: true
+    interval: 1h      # 每小时分析一次字段利用率（分析窗口与 interval 保持同步）
+    sample: 10000     # MongoDB 最多采样文档数；ClickHouse 不使用此参数
+
+targets:
+  - name: local-clickhouse
+    type: clickhouse
+    dsn: "clickhouse://127.0.0.1:9000"
+    collect_timeout: 30s
+
+  - name: local-mongodb
     type: mongodb
-    dsn: "mongodb://127.0.0.1:27099"
-    collect_timeout: 5s
+    dsn: "mongodb://127.0.0.1:27017"
+    collect_timeout: 30s
     collect_concurrency: 4
+    # 可选：白名单（优先于黑名单）
+    # include:
+    #   databases: [mydb, analytics]
+    # 可选：额外黑名单（内置系统库已自动排除）
+    # exclude:
+    #   databases: [test]

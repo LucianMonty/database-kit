@@ -12,7 +12,25 @@ import (
 type Config struct {
 	SQLite         SQLiteConfig  `yaml:"sqlite"`
 	CollectTimeout time.Duration `yaml:"collect_timeout"`
+	Jobs           JobsConfig    `yaml:"jobs"`
 	Targets        []Target      `yaml:"targets"`
+}
+
+// JobsConfig 配置 daemon 模式下各定时任务的调度参数。
+type JobsConfig struct {
+	Storage   JobConfig `yaml:"storage"`
+	QueryLog  JobConfig `yaml:"query_log"`
+	FieldUtil JobConfig `yaml:"field_util"`
+}
+
+// JobConfig 单个定时任务的通用配置。
+type JobConfig struct {
+	Enabled  bool          `yaml:"enabled"`
+	Interval time.Duration `yaml:"interval"`
+	// query_log 专用：慢查询阈值（毫秒），0 表示采集所有查询
+	SlowMS int64 `yaml:"slow_ms"`
+	// field_util 专用：MongoDB 采样文档数，0 默认 10000
+	Sample int `yaml:"sample"`
 }
 
 // SQLiteConfig 指定快照存储路径。

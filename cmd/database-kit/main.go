@@ -72,6 +72,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "daemon":
+			if err := runDaemon(cfg, st); err != nil {
+				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				os.Exit(1)
+			}
+			return
 		}
 	}
 
@@ -124,6 +130,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, "Subcommands:")
 	fmt.Fprintln(os.Stderr, "  list-snapshots    List stored snapshot batches grouped by target")
 	fmt.Fprintln(os.Stderr, "  optimize          Run native space-reclaim/optimize on database tables")
+	fmt.Fprintln(os.Stderr, "  daemon            Run as a daemon, scheduling jobs per config (jobs.*)")
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Options:")
 	fmt.Fprintln(os.Stderr, "  --config <path>      Path to monitor config YAML file (required)")
