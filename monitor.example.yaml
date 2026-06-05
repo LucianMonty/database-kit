@@ -1,0 +1,16 @@
+sqlite:
+  path: ./monitor.db
+
+collect_timeout: 300s
+
+targets:
+  - name: local-sqlite-demo
+    type: clickhouse
+    dsn: "clickhouse://127.0.0.1:19000"
+    collect_timeout: 5s
+
+  - name: local-mongo-demo
+    type: mongodb
+    dsn: "mongodb://127.0.0.1:27099"
+    collect_timeout: 5s
+    collect_concurrency: 4
