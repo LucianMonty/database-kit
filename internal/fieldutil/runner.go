@@ -81,6 +81,8 @@ func newAnalyzer(t *config.Target) (Analyzer, error) {
 		return NewCHAnalyzer(t), nil
 	case "mongodb":
 		return NewMongoAnalyzer(t), nil
+	case "postgres":
+		return NewPGAnalyzer(t), nil
 	default:
 		return nil, fmt.Errorf("unsupported target type %q for field-util", t.Type)
 	}

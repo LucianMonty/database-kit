@@ -62,6 +62,10 @@ func runOptimizeTarget(ctx context.Context, t *config.Target, dbNames []string, 
 		var o *optimize.MongoOptimizer
 		o, cleanup, err = optimize.NewMongoOptimizer(ctx, t)
 		opt = o
+	case "postgres":
+		var o *optimize.PGOptimizer
+		o, cleanup, err = optimize.NewPGOptimizer(ctx, t)
+		opt = o
 	default:
 		return fmt.Errorf("unsupported type %q", t.Type)
 	}

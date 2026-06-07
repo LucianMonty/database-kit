@@ -218,6 +218,8 @@ func newCollector(t *config.Target) (collector.Collector, error) {
 		return collector.NewCHCollector(t), nil
 	case "mongodb":
 		return collector.NewMongoCollector(t), nil
+	case "postgres":
+		return collector.NewPGCollector(t), nil
 	default:
 		return nil, fmt.Errorf("unknown target type %q", t.Type)
 	}

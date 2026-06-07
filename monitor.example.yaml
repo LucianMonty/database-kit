@@ -36,3 +36,16 @@ targets:
     # 可选：额外黑名单（内置系统库已自动排除）
     # exclude:
     #   databases: [test]
+
+  - name: local-postgres
+    type: postgres
+    dsn: "postgres://127.0.0.1:5432/mydb"
+    collect_timeout: 30s
+    # 对 PostgreSQL，include/exclude 中的 databases 过滤的是 schema 名称
+    # 内置排除：information_schema、pg_catalog、pg_toast
+    # 可选：白名单（仅采集指定 schema）
+    # include:
+    #   databases: [public, analytics]
+    # 可选：额外黑名单
+    # exclude:
+    #   databases: [internal]

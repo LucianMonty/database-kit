@@ -81,6 +81,8 @@ func newCollector(t *config.Target) (Collector, error) {
 		return NewCHCollector(t), nil
 	case "mongodb":
 		return NewMongoCollector(t), nil
+	case "postgres":
+		return NewPGCollector(t), nil
 	default:
 		return nil, fmt.Errorf("unsupported target type %q for query-log", t.Type)
 	}

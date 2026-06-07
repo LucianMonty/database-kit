@@ -58,6 +58,7 @@ type FilterConfig struct {
 var builtinExclude = map[string][]string{
 	"clickhouse": {"system", "information_schema", "INFORMATION_SCHEMA"},
 	"mongodb":    {"admin", "local", "config"},
+	"postgres":   {"information_schema", "pg_catalog", "pg_toast"},
 }
 
 const (
