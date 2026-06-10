@@ -1,3 +1,6 @@
+http:
+  addr: ":8080"   # HTTP 监听地址，默认 :8080
+
 sqlite:
   path: ./monitor.db
 

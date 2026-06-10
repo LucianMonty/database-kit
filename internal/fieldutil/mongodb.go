@@ -3,6 +3,7 @@ package fieldutil
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -15,8 +16,9 @@ import (
 const defaultSample = 10000
 
 // MongoAnalyzer 对 MongoDB 各 collection 的字段做利用率分析。
-// 通过采样最近 sample 条文档（按 _id 降序，ObjectId 编码时间），
-// 统计每个字段的 null/缺失/空字符串比例。
+//
+// 分析策略：服务端聚合（$objectToArray + $facet），不拉取完整文档。
+// 按 _id 降序取最近 sample 条，利用 ObjectId 隐含的插入时间实现"最近数据"语义。
 type MongoAnalyzer struct {
 	target *config.Target
 }
@@ -42,90 +44,158 @@ func (a *MongoAnalyzer) Analyze(ctx context.Context, _ time.Time, sample int) ([
 		return nil, fmt.Errorf("list databases: %w", err)
 	}
 
-	var stats []FieldStat
+	// 枚举所有需要分析的 (db, collection)
+	type collTarget struct {
+		dbName string
+		coll   *mongo.Collection
+	}
+	var targets []collTarget
 	for _, dbName := range dbNames {
 		if !a.target.IsDBAllowed(dbName) {
 			continue
 		}
 		db := client.Database(dbName)
-		colls, err := db.ListCollectionNames(ctx, bson.D{})
+		names, err := db.ListCollectionNames(ctx, bson.D{})
 		if err != nil {
-			fmt.Printf("[field-util][WARN] mongo list collections %q: %v\n", dbName, err)
+			fmt.Printf("[field-util][WARN] list collections %q: %v\n", dbName, err)
 			continue
 		}
-		for _, coll := range colls {
-			collStats, err := a.analyzeCollection(ctx, db, dbName, coll, sample)
-			if err != nil {
-				fmt.Printf("[field-util][WARN] mongo analyze %s.%s: %v\n", dbName, coll, err)
-				continue
-			}
-			stats = append(stats, collStats...)
+		for _, name := range names {
+			targets = append(targets, collTarget{dbName: dbName, coll: db.Collection(name)})
 		}
 	}
+
+	concurrency := a.target.CollectConcurrency
+	if concurrency <= 0 {
+		concurrency = 4
+	}
+	sem := make(chan struct{}, concurrency)
+
+	var mu sync.Mutex
+	var stats []FieldStat
+	var wg sync.WaitGroup
+
+loop:
+	for _, t := range targets {
+		t := t
+		select {
+		case <-ctx.Done():
+			break loop
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			cs, err := analyzeMongoCollection(ctx, t.dbName, t.coll, sample)
+			if err != nil {
+				fmt.Printf("[field-util][WARN] mongo analyze %s.%s: %v\n", t.dbName, t.coll.Name(), err)
+				return
+			}
+			mu.Lock()
+			stats = append(stats, cs...)
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+
 	return stats, nil
 }
 
-func (a *MongoAnalyzer) analyzeCollection(ctx context.Context, db *mongo.Database, dbName, collName string, sample int) ([]FieldStat, error) {
-	// 取最近 sample 条文档（ObjectId _id 按时间递增，降序即最新）
-	opts := mgopts.Find().
-		SetSort(bson.D{{Key: "_id", Value: -1}}).
-		SetLimit(int64(sample))
+// facetResult 对应 $facet 聚合的输出结构。
+type facetResult struct {
+	Count []struct {
+		Total int64 `bson:"total"`
+	} `bson:"count"`
+	Fields []struct {
+		Name    string `bson:"_id"`
+		Present int64  `bson:"present"`
+		Nulls   int64  `bson:"nulls"`
+		Empties int64  `bson:"empties"`
+	} `bson:"fields"`
+}
 
-	cur, err := db.Collection(collName).Find(ctx, bson.D{}, opts)
+// analyzeMongoCollection 通过服务端聚合统计各字段的 null/missing/empty 数量，
+// 不向客户端传输完整文档，仅传输聚合结果。
+func analyzeMongoCollection(ctx context.Context, dbName string, coll *mongo.Collection, sample int) ([]FieldStat, error) {
+	// pipeline：
+	//   1. 按 _id 降序取最近 sample 条（走 _id 索引，无全表扫）
+	//   2. $facet 同时统计：
+	//      - count: 实际命中的文档总数
+	//      - fields: 将文档展开为 k/v 对，服务端统计每个字段的出现次数、null 数、空字符串数
+	pipeline := bson.A{
+		bson.D{{Key: "$sort", Value: bson.D{{Key: "_id", Value: -1}}}},
+		bson.D{{Key: "$limit", Value: int64(sample)}},
+		bson.D{{Key: "$facet", Value: bson.D{
+			{Key: "count", Value: bson.A{
+				bson.D{{Key: "$count", Value: "total"}},
+			}},
+			{Key: "fields", Value: bson.A{
+				// 将文档顶层字段展开为数组 [{k, v}, ...]
+				bson.D{{Key: "$project", Value: bson.D{
+					{Key: "_id", Value: 0},
+					{Key: "f", Value: bson.D{{Key: "$objectToArray", Value: "$$ROOT"}}},
+				}}},
+				bson.D{{Key: "$unwind", Value: "$f"}},
+				// 跳过 _id 字段
+				bson.D{{Key: "$match", Value: bson.D{
+					{Key: "f.k", Value: bson.D{{Key: "$ne", Value: "_id"}}},
+				}}},
+				// 按字段名聚合：出现次数、null 数、空字符串数
+				bson.D{{Key: "$group", Value: bson.D{
+					{Key: "_id", Value: "$f.k"},
+					{Key: "present", Value: bson.D{{Key: "$sum", Value: 1}}},
+					{Key: "nulls", Value: bson.D{{Key: "$sum", Value: bson.D{
+						{Key: "$cond", Value: bson.A{
+							bson.D{{Key: "$eq", Value: bson.A{"$f.v", nil}}},
+							1, 0,
+						}},
+					}}}},
+					{Key: "empties", Value: bson.D{{Key: "$sum", Value: bson.D{
+						{Key: "$cond", Value: bson.A{
+							bson.D{{Key: "$eq", Value: bson.A{"$f.v", ""}}},
+							1, 0,
+						}},
+					}}}},
+				}}},
+			}},
+		}}},
+	}
+
+	cur, err := coll.Aggregate(ctx, pipeline)
 	if err != nil {
-		return nil, fmt.Errorf("find: %w", err)
+		return nil, fmt.Errorf("aggregate: %w", err)
 	}
 	defer cur.Close(ctx)
 
-	var docs []bson.M
-	if err := cur.All(ctx, &docs); err != nil {
-		return nil, fmt.Errorf("decode docs: %w", err)
+	var results []facetResult
+	if err := cur.All(ctx, &results); err != nil {
+		return nil, fmt.Errorf("decode result: %w", err)
 	}
-	if len(docs) == 0 {
+	if len(results) == 0 || len(results[0].Count) == 0 {
 		return nil, nil
 	}
 
-	// 统计每个字段的 null/缺失/空字符串数
-	type fieldAcc struct {
-		total   int64
-		missing int64 // 文档中不存在该字段
-		null    int64 // 字段存在但值为 null
-		empty   int64 // 字段为空字符串
-	}
-	acc := make(map[string]*fieldAcc)
-
-	total := int64(len(docs))
-	for _, doc := range docs {
-		for k, v := range doc {
-			if k == "_id" {
-				continue
-			}
-			if acc[k] == nil {
-				acc[k] = &fieldAcc{}
-			}
-			fa := acc[k]
-			fa.total++
-			if v == nil {
-				fa.null++
-			} else if s, ok := v.(string); ok && s == "" {
-				fa.empty++
-			}
-		}
+	total := results[0].Count[0].Total
+	if total == 0 {
+		return nil, nil
 	}
 
-	// 对出现过的字段：未出现的文档计为 missing
-	stats := make([]FieldStat, 0, len(acc))
-	for fieldName, fa := range acc {
-		missing := total - fa.total
-		invalid := fa.null + fa.empty + missing
+	fields := results[0].Fields
+	stats := make([]FieldStat, 0, len(fields))
+	for _, f := range fields {
+		// missing = 文档存在但该字段不存在（$objectToArray 展开时不会产生该 k/v）
+		missing := total - f.Present
+		nullCount := f.Nulls + missing
+		invalid := nullCount + f.Empties
 		stats = append(stats, FieldStat{
 			DBName:     dbName,
-			TableName:  collName,
-			FieldName:  fieldName,
+			TableName:  coll.Name(),
+			FieldName:  f.Name,
 			FieldType:  "mixed",
 			TotalCount: total,
-			NullCount:  fa.null + missing,
-			EmptyCount: fa.empty,
+			NullCount:  nullCount,
+			EmptyCount: f.Empties,
 			UtilRate:   utilRate(total, invalid),
 		})
 	}

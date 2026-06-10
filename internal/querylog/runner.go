@@ -58,6 +58,13 @@ func (r *Runner) runTarget(ctx context.Context, t *config.Target, since, collect
 		return fmt.Errorf("collect: %w", err)
 	}
 
+	// pg_stat_statements 是累计快照，不是事件日志，每次用最新结果替换旧数据。
+	if t.Type == "postgres" {
+		if err := r.store.truncateTarget(ctx, t.Name); err != nil {
+			return fmt.Errorf("truncate pg snapshot: %w", err)
+		}
+	}
+
 	batchID, err := r.store.nextBatchID(ctx, t.Name)
 	if err != nil {
 		return fmt.Errorf("next batch id: %w", err)

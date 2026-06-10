@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>database-kit</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #0a0f1e;
+  --surface:  #111827;
+  --surface2: #1c2533;
+  --border:   #2d3748;
+  --text:     #e2e8f0;
+  --text2:    #8896a7;
+  --accent:   #3b82f6;
+  --accent-h: #2563eb;
+  --green:    #10b981;
+  --red:      #ef4444;
+  --yellow:   #f59e0b;
+  --radius:   6px;
+  --font:     "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; line-height: 1.5; }
+
+/* ── Header ── */
+#header {
+  position: sticky; top: 0; z-index: 100;
+  display: flex; align-items: center; gap: 16px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 0 20px; height: 48px;
+}
+.logo { font-weight: 700; font-size: 15px; color: var(--accent); letter-spacing: -.3px; white-space: nowrap; }
+nav { display: flex; gap: 2px; flex: 1; }
+.nav-btn {
+  background: none; border: none; color: var(--text2); cursor: pointer;
+  padding: 6px 14px; border-radius: var(--radius); font-size: 13px; font-family: inherit;
+  transition: color .15s, background .15s;
+}
+.nav-btn:hover { color: var(--text); background: var(--surface2); }
+.nav-btn.active { color: var(--accent); background: rgba(59,130,246,.12); font-weight: 600; }
+#jobs-badge { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.job-dot { width: 8px; height: 8px; border-radius: 50%; }
+.job-dot.ok      { background: var(--green); }
+.job-dot.running { background: var(--yellow); animation: pulse 1s infinite; }
+.job-dot.err     { background: var(--red); }
+.job-dot.off     { background: var(--border); }
+@keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.4 } }
+#jobs-detail { display:none; position:absolute; right:16px; top:52px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 16px; min-width:300px; z-index:200; }
+#jobs-detail.open { display:block; }
+.job-row { display:flex; justify-content:space-between; gap:16px; padding:4px 0; border-bottom:1px solid var(--border); }
+.job-row:last-child { border-bottom:none; }
+.job-name { font-weight:600; text-transform:uppercase; font-size:11px; letter-spacing:.5px; }
+.job-info { color:var(--text2); font-size:11px; text-align:right; }
+
+/* ── Layout ── */
+main { padding: 20px; }
+.page { display: none; }
+.page.active { display: block; }
+
+/* ── Controls ── */
+.controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 12px 0 14px;
+}
+.control-group { display: flex; flex-direction: column; gap: 4px; }
+.control-group label { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: .4px; }
+select, input[type=text] {
+  background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 5px 10px; font-size: 13px; font-family: inherit;
+  outline: none; min-width: 120px;
+}
+select:focus, input[type=text]:focus { border-color: var(--accent); }
+select option { background: var(--surface2); }
+
+/* ── Buttons ── */
+.btn-primary, .btn-secondary, .btn-danger, .btn-text {
+  border: none; border-radius: var(--radius); cursor: pointer; font-size: 13px;
+  font-family: inherit; padding: 6px 14px; font-weight: 500; transition: opacity .15s, background .15s;
+  white-space: nowrap; align-self: flex-end; height: 30px;
+}
+.btn-primary  { background: var(--accent); color: #fff; }
+.btn-primary:hover  { background: var(--accent-h); }
+.btn-primary:disabled { opacity: .45; cursor: not-allowed; }
+.btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+.btn-danger   { background: rgba(239,68,68,.15); color: var(--red); border: 1px solid rgba(239,68,68,.3); }
+.btn-danger:hover { background: rgba(239,68,68,.25); }
+.btn-danger:disabled { opacity: .45; cursor: not-allowed; }
+.btn-text     { background: none; color: var(--text2); padding: 6px 8px; }
+.btn-text:hover { color: var(--text); }
+
+/* ── Meta bar ── */
+.meta-bar {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 8px 14px; margin-bottom: 12px; font-size: 12px; color: var(--text2);
+  display: flex; gap: 16px; align-items: center;
+}
+.meta-bar.hidden { display: none; }
+.meta-val { color: var(--text); font-weight: 600; }
+
+/* ── Table ── */
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+table { width: 100%; border-collapse: collapse; }
+thead tr { background: var(--surface); }
+th { padding: 8px 12px; text-align: left; font-size: 11px; font-weight: 600; color: var(--text2); text-transform: uppercase; letter-spacing: .4px; white-space: nowrap; border-bottom: 1px solid var(--border); }
+th.num { text-align: right; }
+td { padding: 7px 12px; border-bottom: 1px solid rgba(45,55,72,.6); font-size: 12px; vertical-align: top; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; font-family: "JetBrains Mono", "Fira Code", monospace; }
+tbody tr:hover { background: rgba(255,255,255,.025); }
+tbody tr:last-child td { border-bottom: none; }
+.empty { text-align: center; color: var(--text2); padding: 40px 0; }
+
+/* ── Deltas ── */
+.up   { color: var(--red); }
+.down { color: var(--green); }
+.neu  { color: var(--text2); }
+
+/* ── Utilization bar ── */
+.util-bar-wrap { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.util-bar { width: 60px; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; flex-shrink: 0; }
+.util-bar-fill { height: 100%; border-radius: 3px; }
+.util-high  { background: var(--green); }
+.util-mid   { background: var(--yellow); }
+.util-low   { background: var(--red); }
+.util-text  { font-family: monospace; font-size: 11px; min-width: 38px; text-align: right; }
+
+/* ── Query text ── */
+.query-cell { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; color: var(--text2); font-family: monospace; font-size: 11px; }
+.query-cell:hover { color: var(--accent); }
+.err-row td { background: rgba(239,68,68,.06); }
+
+/* ── Pager ── */
+.pager { display: flex; align-items: center; gap: 8px; padding: 12px 0 0; }
+.pager-info { color: var(--text2); font-size: 12px; }
+
+/* ── Optimize checkboxes ── */
+input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
+.status-ok  { color: var(--green); font-family: monospace; font-size: 11px; }
+.status-err { color: var(--red); font-size: 11px; }
+.status-run { color: var(--yellow); }
+
+/* ── Modal ── */
+#modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 500;
+  display: flex; align-items: center; justify-content: center;
+}
+#modal-overlay.hidden { display: none; }
+#modal-box {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  width: min(90vw, 760px); max-height: 80vh; display: flex; flex-direction: column;
+}
+.modal-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 14px 18px; border-bottom: 1px solid var(--border);
+}
+.modal-title { font-weight: 600; font-size: 14px; }
+.modal-close { background: none; border: none; color: var(--text2); cursor: pointer; font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: var(--radius); }
+.modal-close:hover { color: var(--text); background: var(--surface2); }
+#modal-content { flex: 1; overflow-y: auto; padding: 16px 18px; font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; color: var(--text); line-height: 1.7; }
+
+/* ── Toast ── */
+#toast {
+  position: fixed; bottom: 20px; right: 20px; z-index: 600;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 10px 16px; font-size: 13px; max-width: 360px;
+  animation: fadein .2s ease;
+}
+#toast.hidden { display: none; }
+#toast.err { border-color: var(--red); color: var(--red); }
+#toast.ok  { border-color: var(--green); color: var(--green); }
+@keyframes fadein { from { opacity:0; transform:translateY(8px) } to { opacity:1; transform:none } }
+
+/* ── Spinner ── */
+.spin { display: inline-block; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg) } }
+
+.text-secondary { color: var(--text2); }
+</style>
+</head>
+<body>
+<div id="header">
+  <span class="logo">⚡ database-kit</span>
+  <nav>
+    <button class="nav-btn active" data-page="storage"   onclick="navigate('storage')">Storage</button>
+    <button class="nav-btn"        data-page="queries"   onclick="navigate('queries')">Queries</button>
+    <button class="nav-btn"        data-page="fields"    onclick="navigate('fields')">Fields</button>
+    <button class="nav-btn"        data-page="optimize"  onclick="navigate('optimize')">Optimize</button>
+  </nav>
+  <div id="jobs-badge" onclick="toggleJobsDetail()"></div>
+  <div id="jobs-detail"></div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<main>
+  <!-- STORAGE -->
+  <div id="page-storage" class="page active">
+    <div class="controls">
+      <div class="control-group">
+        <label>Target</label>
+        <select id="st-target" onchange="onStorageTargetChange()"></select>
+      </div>
+      <div class="control-group">
+        <label>Compare from batch</label>
+        <select id="st-from-batch" onchange="loadStorage()"><option value="">latest → prev</option></select>
+      </div>
+      <div class="control-group">
+        <label>Sort by</label>
+        <select id="st-sort-by" onchange="loadStorage()">
+          <option value="raw_bytes" selected>Raw bytes</option>
+          <option value="disk_bytes">Disk bytes</option>
+          <option value="row_count">Row count</option>
+          <option value="db_name">DB name</option>
+          <option value="table_name">Table name</option>
+        </select>
+      </div>
+      <div class="control-group">
+        <label>Order</label>
+        <select id="st-sort-order" onchange="loadStorage()">
+          <option value="desc" selected>↓ Desc</option>
+          <option value="asc">↑ Asc</option>
+        </select>
+      </div>
+      <button class="btn-primary" id="st-collect-btn" onclick="collectStorage()">⟳ Collect</button>
+    </div>
+    <div id="st-meta" class="meta-bar hidden"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Database</th><th>Table</th>
+          <th class="num">Disk</th><th class="num">Raw</th><th class="num">Rows</th>
+          <th class="num">Index</th><th class="num">Free</th>
+          <th class="num">Δ Disk</th><th class="num">Δ Rows</th>
+        </tr></thead>
+        <tbody id="st-body"><tr><td colspan="9" class="empty">Select a target and click Collect to start monitoring.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- QUERIES -->
+  <div id="page-queries" class="page">
+    <div class="controls">
+      <div class="control-group">
+        <label>Target</label>
+        <select id="ql-target" onchange="loadQueries(0)"></select>
+      </div>
+      <div class="control-group">
+        <label>Since</label>
+        <select id="ql-since">
+          <option value="1">1 hour</option>
+          <option value="6">6 hours</option>
+          <option value="12">12 hours</option>
+          <option value="24" selected>24 hours</option>
+          <option value="48">2 days</option>
+          <option value="168">7 days</option>
+        </select>
+      </div>
+      <div class="control-group">
+        <label>Per page</label>
+        <select id="ql-limit">
+          <option value="25">25</option>
+          <option value="50" selected>50</option>
+          <option value="100">100</option>
+        </select>
+      </div>
+      <button class="btn-primary" onclick="loadQueries(0)">Load</button>
+      <button class="btn-secondary" onclick="collectQueryLog()">⟳ Collect</button>
+    </div>
+    <div id="ql-meta" class="meta-bar hidden"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Time</th><th>DB</th>
+          <th class="num">Duration</th><th class="num">Read Rows</th><th class="num">Read Bytes</th>
+          <th>Query</th>
+        </tr></thead>
+        <tbody id="ql-body"><tr><td colspan="6" class="empty">Select a target and click Load.</td></tr></tbody>
+      </table>
+    </div>
+    <div id="ql-pager" class="pager hidden"></div>
+  </div>
+
+  <!-- FIELDS -->
+  <div id="page-fields" class="page">
+    <div class="controls">
+      <div class="control-group">
+        <label>Target</label>
+        <select id="fu-target" onchange="onFieldTargetChange()"></select>
+      </div>
+      <div class="control-group">
+        <label>Database</label>
+        <select id="fu-db" onchange="onFieldDBChange()"><option value="">All databases</option></select>
+      </div>
+      <div class="control-group">
+        <label>Table</label>
+        <select id="fu-table" onchange="renderFilteredFields()"><option value="">All tables</option></select>
+      </div>
+      <button class="btn-primary" onclick="loadFields()">Load</button>
+      <button class="btn-secondary" onclick="collectFieldUtil()">⟳ Collect</button>
+    </div>
+    <div id="fu-meta" class="meta-bar hidden"></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Database</th><th>Table</th><th>Field</th><th>Type</th>
+          <th class="num">Utilization</th><th class="num">Null %</th><th class="num">Empty %</th><th class="num">Total Rows</th>
+        </tr></thead>
+        <tbody id="fu-body"><tr><td colspan="8" class="empty">Select a target and click Load.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- OPTIMIZE -->
+  <div id="page-optimize" class="page">
+    <div class="controls">
+      <div class="control-group">
+        <label>Target</label>
+        <select id="opt-target"></select>
+      </div>
+      <div class="control-group">
+        <label>DB filter (comma-separated)</label>
+        <input id="opt-db" type="text" placeholder="e.g. mydb,analytics" style="width:220px">
+      </div>
+      <button class="btn-secondary" onclick="loadOptTables()">Load Tables</button>
+    </div>
+    <div class="controls" style="padding-top:0; padding-bottom:8px">
+      <button class="btn-text" onclick="selectAllOpt(true)">Select All</button>
+      <button class="btn-text" onclick="selectAllOpt(false)">Deselect All</button>
+      <span id="opt-sel-count" class="text-secondary"></span>
+      <button id="opt-run-btn" class="btn-danger" style="margin-left:auto" onclick="runOptimize()" disabled>Optimize Selected</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th style="width:36px"><input type="checkbox" id="opt-check-all" onchange="selectAllOpt(this.checked)"></th>
+          <th>Database</th><th>Table</th><th>Status</th>
+        </tr></thead>
+        <tbody id="opt-body"><tr><td colspan="4" class="empty">Select a target and load tables.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<!-- Query modal -->
+<div id="modal-overlay" class="hidden" onclick="closeModal()">
+  <div id="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <span class="modal-title">Query Text</span>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <pre id="modal-content"></pre>
+  </div>
+</div>
+
+<script>
+// ── Utilities ─────────────────────────────────────────────────────────────
+
+function fmtBytes(n) {
+  if (n == null) return '-';
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 1e12) return sign + (abs/1e12).toFixed(2) + ' TB';
+  if (abs >= 1e9)  return sign + (abs/1e9).toFixed(2)  + ' GB';
+  if (abs >= 1e6)  return sign + (abs/1e6).toFixed(2)  + ' MB';
+  if (abs >= 1e3)  return sign + (abs/1e3).toFixed(2)  + ' KB';
+  return sign + abs + ' B';
+}
+
+function fmtCount(n) {
+  if (n == null) return '-';
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 1e9) return sign + (abs/1e9).toFixed(1) + 'B';
+  if (abs >= 1e6) return sign + (abs/1e6).toFixed(1) + 'M';
+  if (abs >= 1e3) return sign + (abs/1e3).toFixed(1) + 'K';
+  return String(n);
+}
+
+function fmtDelta(n, fmtFn) {
+  if (n == null) return '<span class="neu">—</span>';
+  const cls = n > 0 ? 'up' : n < 0 ? 'down' : 'neu';
+  const sign = n > 0 ? '+' : '';
+  return `<span class="${cls}">${sign}${fmtFn(n)}</span>`;
+}
+
+function fmtDurMS(ms) {
+  if (ms == null) return '-';
+  if (ms >= 60000)  return (ms/60000).toFixed(1) + 'm';
+  if (ms >= 1000)   return (ms/1000).toFixed(2) + 's';
+  return ms + 'ms';
+}
+
+function fmtDurNS(ns) {
+  if (ns == null) return '-';
+  return fmtDurMS(ns / 1e6);
+}
+
+function fmtTime(ts) {
+  if (!ts) return '-';
+  const d = new Date(ts);
+  return d.toLocaleString(undefined, { hour12: false });
+}
+
+function fmtPct(n, total) {
+  if (!total) return '0.0%';
+  return (n / total * 100).toFixed(1) + '%';
+}
+
+function utilClass(rate) {
+  if (rate >= 0.8) return 'util-high';
+  if (rate >= 0.5) return 'util-mid';
+  return 'util-low';
+}
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+
+// ── API ───────────────────────────────────────────────────────────────────
+
+async function apiFetch(url, opts) {
+  const r = await fetch(url, opts);
+  const body = await r.json();
+  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  return body;
+}
+
+const api = {
+  targets:          ()         => apiFetch('/api/targets'),
+  storageSnapshots: (t)        => apiFetch(`/api/storage/snapshots?target=${enc(t)}`),
+  storageReport:    (t,fb,sb,so) => {
+    let u = `/api/storage/report?target=${enc(t)}&sort_by=${sb}&sort_order=${so}`;
+    if (fb) u += `&from_batch=${fb}`;
+    return apiFetch(u);
+  },
+  storageCollect:   ()         => apiFetch('/api/storage/collect', {method:'POST'}),
+  queryLog:         (t,h,lim,off) => apiFetch(`/api/querylog?target=${enc(t)}&since_hours=${h}&limit=${lim}&offset=${off}`),
+  queryLogCollect:  ()         => apiFetch('/api/querylog/collect', {method:'POST'}),
+  fieldUtil:        (t,db,tbl) => {
+    let u = `/api/fieldutil?target=${enc(t)}`;
+    if (db)  u += `&db=${enc(db)}`;
+    if (tbl) u += `&table=${enc(tbl)}`;
+    return apiFetch(u);
+  },
+  fieldUtilCollect: ()         => apiFetch('/api/fieldutil/collect', {method:'POST'}),
+  optimizeTables:   (t,db)     => apiFetch(`/api/optimize/tables?target=${enc(t)}&db=${enc(db)}`),
+  optimizeRun:      (body)     => apiFetch('/api/optimize/run', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)}),
+  jobs:             ()         => apiFetch('/api/jobs'),
+  jobTrigger:       (n)        => apiFetch(`/api/jobs/${n}/trigger`, {method:'POST'}),
+};
+
+function enc(s) { return encodeURIComponent(s || ''); }
+
+// ── State ─────────────────────────────────────────────────────────────────
+
+let targets = [];
+let currentPage = 'storage';
+let fuAllStats = [];  // full field util dataset for filter cascade
+let optTables   = []; // loaded optimize tables
+
+// ── Navigation ────────────────────────────────────────────────────────────
+
+function navigate(page) {
+  currentPage = page;
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
+}
+
+// ── Toast ─────────────────────────────────────────────────────────────────
+
+let toastTimer;
+function toast(msg, type = 'ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = type;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+}
+
+// ── Jobs ──────────────────────────────────────────────────────────────────
+
+function toggleJobsDetail() {
+  document.getElementById('jobs-detail').classList.toggle('open');
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('#jobs-badge') && !e.target.closest('#jobs-detail'))
+    document.getElementById('jobs-detail').classList.remove('open');
+});
+
+async function refreshJobs() {
+  try {
+    const d = await api.jobs();
+    renderJobsBadge(d.jobs);
+  } catch(_) {}
+}
+
+function renderJobsBadge(jobs) {
+  const badge = document.getElementById('jobs-badge');
+  const detail = document.getElementById('jobs-detail');
+  if (!jobs || !jobs.length) return;
+
+  badge.innerHTML = jobs.map(j => {
+    const cls = j.running ? 'running' : j.last_error ? 'err' : j.enabled ? 'ok' : 'off';
+    return `<span class="job-dot ${cls}" title="${j.name}"></span>`;
+  }).join('');
+
+  detail.innerHTML = '<div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">Scheduled Jobs</div>' +
+    jobs.map(j => {
+      const status = j.running ? '<span class="status-run">● running</span>'
+                   : j.last_error ? `<span class="status-err">✕ ${esc(j.last_error.slice(0,60))}</span>`
+                   : j.last_run_at ? `<span style="color:var(--green)">✓</span> <span style="color:var(--text2)">${fmtTime(j.last_run_at)}</span>`
+                   : '<span style="color:var(--text2)">not yet run</span>';
+      const next = j.next_run_at ? `<div>next: ${fmtTime(j.next_run_at)}</div>` : '';
+      const enabled = j.enabled ? '' : ' <span style="color:var(--text2)">(disabled)</span>';
+      return `<div class="job-row">
+        <div><div class="job-name">${esc(j.name)}${enabled}</div><div style="color:var(--text2);font-size:11px">every ${j.interval}</div></div>
+        <div class="job-info">${status}${next}</div>
+      </div>`;
+    }).join('');
+}
+
+setInterval(refreshJobs, 15000);
+
+// ── Target dropdowns ─────────────────────────────────────────────────────
+
+function populateTargets(ids, firstVal) {
+  const html = targets.map(t => `<option value="${esc(t.name)}">${esc(t.name)} [${esc(t.type)}]</option>`).join('');
+  ids.forEach(id => {
+    const sel = document.getElementById(id);
+    if (sel) { sel.innerHTML = html; if (firstVal) sel.value = firstVal; }
+  });
+}
+
+// ── Storage ───────────────────────────────────────────────────────────────
+
+async function onStorageTargetChange() {
+  const target = document.getElementById('st-target').value;
+  await loadStorageBatches(target);
+  await loadStorage();
+}
+
+async function loadStorageBatches(target) {
+  try {
+    const d = await api.storageSnapshots(target);
+    const batches = d.batches || [];
+    const sel = document.getElementById('st-from-batch');
+    sel.innerHTML = '<option value="">latest → prev</option>' +
+      batches.map(b => {
+        const id = b.batch_id != null ? b.batch_id : 'legacy';
+        const ts = new Date(b.captured_at).toLocaleString(undefined, {hour12:false});
+        return `<option value="${id}">Batch ${id} — ${ts} (${b.count} tables)</option>`;
+      }).join('');
+  } catch(_) {}
+}
+
+async function loadStorage() {
+  const target  = document.getElementById('st-target').value;
+  const fromBatch = document.getElementById('st-from-batch').value;
+  const sortBy  = document.getElementById('st-sort-by').value;
+  const sortOrd = document.getElementById('st-sort-order').value;
+  if (!target) return;
+
+  setLoading('st-body', 9);
+  try {
+    const d = await api.storageReport(target, fromBatch || null, sortBy, sortOrd);
+    renderStorageTable(d);
+  } catch(e) { toast(e.message, 'err'); setEmpty('st-body', 9, 'Error loading data.'); }
+}
+
+function renderStorageTable(d) {
+  const meta = document.getElementById('st-meta');
+  const body = document.getElementById('st-body');
+
+  if (!d || !d.rows || !d.rows.length) {
+    meta.classList.add('hidden');
+    body.innerHTML = `<tr><td colspan="9" class="empty">No snapshot data yet. Click Collect to gather metrics.</td></tr>`;
+    return;
+  }
+
+  const ts = new Date(d.captured_at).toLocaleString(undefined, {hour12:false});
+  meta.classList.remove('hidden');
+  meta.innerHTML = `
+    <span>Target: <span class="meta-val">${esc(d.target_name)}</span></span>
+    <span>Type: <span class="meta-val">${esc(d.source_type)}</span></span>
+    <span>Collected: <span class="meta-val">${ts} UTC</span></span>
+    <span>Tables: <span class="meta-val">${d.rows.length}</span></span>`;
+
+  const hasIndex = d.rows.some(r => r.index_bytes != null);
+  const hasFree  = d.rows.some(r => r.free_bytes  != null);
+
+  body.innerHTML = d.rows.map(r => `
+    <tr>
+      <td>${esc(r.db_name)}</td>
+      <td>${esc(r.table_name)}</td>
+      <td class="num">${fmtBytes(r.disk_bytes)}</td>
+      <td class="num">${fmtBytes(r.raw_bytes)}</td>
+      <td class="num">${fmtCount(r.row_count)}</td>
+      <td class="num">${hasIndex ? fmtBytes(r.index_bytes) : '—'}</td>
+      <td class="num">${hasFree  ? fmtBytes(r.free_bytes)  : '—'}</td>
+      <td class="num">${fmtDelta(r.delta_disk_bytes, fmtBytes)}</td>
+      <td class="num">${fmtDelta(r.delta_row_count,  fmtCount)}</td>
+    </tr>`).join('');
+}
+
+async function collectStorage() {
+  const btn = document.getElementById('st-collect-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin">↻</span> Collecting…';
+  try {
+    await api.storageCollect();
+    toast('Storage collection triggered', 'ok');
+    setTimeout(() => loadStorage(), 2000);
+  } catch(e) { toast(e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = '⟳ Collect'; }
+}
+
+// ── Queries ───────────────────────────────────────────────────────────────
+
+let qlTotal = 0, qlOffset = 0;
+
+async function loadQueries(offset) {
+  const target = document.getElementById('ql-target').value;
+  const since  = document.getElementById('ql-since').value;
+  const limit  = document.getElementById('ql-limit').value;
+  if (!target) return;
+
+  qlOffset = offset || 0;
+  setLoading('ql-body', 6);
+  try {
+    const d = await api.queryLog(target, since, limit, qlOffset);
+    qlTotal = d.total || 0;
+    renderQueriesTable(d);
+  } catch(e) { toast(e.message, 'err'); setEmpty('ql-body', 6, 'Error loading data.'); }
+}
+
+function renderQueriesTable(d) {
+  const meta = document.getElementById('ql-meta');
+  const body = document.getElementById('ql-body');
+  const pager = document.getElementById('ql-pager');
+
+  if (!d.entries || !d.entries.length) {
+    meta.classList.add('hidden');
+    body.innerHTML = `<tr><td colspan="6" class="empty">No queries found in this time window. Try Collect or expand the time range.</td></tr>`;
+    pager.classList.add('hidden');
+    return;
+  }
+
+  meta.classList.remove('hidden');
+  meta.innerHTML = `
+    <span>Target: <span class="meta-val">${esc(d.target_name)}</span></span>
+    <span>Showing: <span class="meta-val">${d.offset + 1}–${Math.min(d.offset + d.entries.length, d.total)}</span> of <span class="meta-val">${d.total}</span></span>
+    <span>Window: <span class="meta-val">last ${d.since_hours}h</span></span>`;
+
+  body.innerHTML = d.entries.map((e, i) => {
+    const errCls = e.is_error ? ' class="err-row"' : '';
+    const preview = (e.query_text || '').slice(0, 80).replace(/\s+/g, ' ');
+    const idx = d.offset + i;
+    return `<tr${errCls}>
+      <td style="white-space:nowrap">${fmtTime(e.query_time)}</td>
+      <td>${esc(e.db_name || '—')}</td>
+      <td class="num" style="color:${e.duration_ms > 5000 ? 'var(--red)' : e.duration_ms > 1000 ? 'var(--yellow)' : 'inherit'}">${fmtDurMS(e.duration_ms)}</td>
+      <td class="num">${fmtCount(e.read_rows)}</td>
+      <td class="num">${fmtBytes(e.read_bytes)}</td>
+      <td><span class="query-cell" onclick="openQueryModal(${idx})" title="Click to expand">${esc(preview)}…</span></td>
+    </tr>`;
+  }).join('');
+
+  // Store entries for modal
+  window._qlEntries = d.entries;
+  window._qlOffset  = d.offset;
+
+  // Pager
+  const limit = d.entries.length;
+  const pages = Math.ceil(d.total / (d.limit || limit));
+  const curPage = Math.floor(d.offset / (d.limit || limit)) + 1;
+  pager.classList.remove('hidden');
+  pager.innerHTML = `
+    <button class="btn-secondary" onclick="loadQueries(${Math.max(0, d.offset - d.limit)})" ${d.offset === 0 ? 'disabled' : ''}>← Prev</button>
+    <span class="pager-info">Page ${curPage} / ${pages}</span>
+    <button class="btn-secondary" onclick="loadQueries(${d.offset + d.limit})" ${d.offset + d.entries.length >= d.total ? 'disabled' : ''}>Next →</button>`;
+}
+
+function openQueryModal(globalIdx) {
+  const entries = window._qlEntries || [];
+  const offset  = window._qlOffset  || 0;
+  const e = entries[globalIdx - offset];
+  if (!e) return;
+  document.getElementById('modal-content').textContent = e.query_text || '(empty)';
+  document.getElementById('modal-overlay').classList.remove('hidden');
+}
+function closeModal() { document.getElementById('modal-overlay').classList.add('hidden'); }
+
+async function collectQueryLog() {
+  try {
+    await api.queryLogCollect();
+    toast('Query log collection triggered', 'ok');
+    setTimeout(() => loadQueries(0), 2000);
+  } catch(e) { toast(e.message, 'err'); }
+}
+
+// ── Fields ────────────────────────────────────────────────────────────────
+
+let fuMeta = null; // captured_at / target_name from last full load
+
+function onFieldTargetChange() {
+  fuAllStats = [];
+  fuMeta = null;
+  document.getElementById('fu-db').innerHTML    = '<option value="">All databases</option>';
+  document.getElementById('fu-table').innerHTML = '<option value="">All tables</option>';
+  document.getElementById('fu-meta').classList.add('hidden');
+  setEmpty('fu-body', 8, 'Select a target and click Load.');
+}
+
+async function loadFields() {
+  const target = document.getElementById('fu-target').value;
+  if (!target) return;
+
+  setLoading('fu-body', 8);
+  try {
+    // Always fetch the full dataset — no db/table filter sent to the server.
+    const d = await api.fieldUtil(target, '', '');
+    fuAllStats = d.stats || [];
+    fuMeta = { target_name: d.target_name, captured_at: d.captured_at };
+    populateFieldFilters();
+    renderFilteredFields();
+  } catch(e) { toast(e.message, 'err'); setEmpty('fu-body', 8, 'Error loading data.'); }
+}
+
+// Rebuild db dropdown from the full dataset; preserve current selection if still valid.
+function populateFieldFilters() {
+  const dbs   = [...new Set(fuAllStats.map(s => s.db_name))].sort();
+  const dbSel = document.getElementById('fu-db');
+  const curDB = dbSel.value;
+  dbSel.innerHTML = '<option value="">All databases</option>' +
+    dbs.map(d => `<option value="${esc(d)}" ${d === curDB ? 'selected' : ''}>${esc(d)}</option>`).join('');
+  populateTableFilter();
+}
+
+// Rebuild table dropdown based on the currently selected db.
+function populateTableFilter() {
+  const db  = document.getElementById('fu-db').value;
+  const src = db ? fuAllStats.filter(s => s.db_name === db) : fuAllStats;
+  const tables = [...new Set(src.map(s => s.table_name))].sort();
+  const tblSel = document.getElementById('fu-table');
+  const cur    = tblSel.value;
+  // Keep selection only if it still exists in the new list.
+  const keepCur = tables.includes(cur);
+  tblSel.innerHTML = '<option value="">All tables</option>' +
+    tables.map(t => `<option value="${esc(t)}" ${t === cur && keepCur ? 'selected' : ''}>${esc(t)}</option>`).join('');
+}
+
+// Called when the db dropdown changes — rebuild table filter then re-render.
+function onFieldDBChange() {
+  populateTableFilter();
+  renderFilteredFields();
+}
+
+// Client-side filter + render; never re-fetches.
+function renderFilteredFields() {
+  const db  = document.getElementById('fu-db').value;
+  const tbl = document.getElementById('fu-table').value;
+  const meta = document.getElementById('fu-meta');
+  const body = document.getElementById('fu-body');
+
+  const filtered = fuAllStats.filter(s =>
+    (!db  || s.db_name    === db) &&
+    (!tbl || s.table_name === tbl)
+  );
+
+  if (!fuMeta || !fuAllStats.length) {
+    meta.classList.add('hidden');
+    body.innerHTML = `<tr><td colspan="8" class="empty">No field utilization data. Click Collect to analyze.</td></tr>`;
+    return;
+  }
+
+  const ts = fuMeta.captured_at ? new Date(fuMeta.captured_at).toLocaleString(undefined, {hour12:false}) : '—';
+  meta.classList.remove('hidden');
+  meta.innerHTML = `
+    <span>Target: <span class="meta-val">${esc(fuMeta.target_name)}</span></span>
+    <span>Analyzed: <span class="meta-val">${ts} UTC</span></span>
+    <span>Showing: <span class="meta-val">${filtered.length}</span> / ${fuAllStats.length} fields</span>`;
+
+  if (!filtered.length) {
+    body.innerHTML = `<tr><td colspan="8" class="empty">No fields match the current filter.</td></tr>`;
+    return;
+  }
+
+  body.innerHTML = filtered.map(s => {
+    const pct      = (s.util_rate * 100).toFixed(1);
+    const nullPct  = fmtPct(s.null_count,  s.total_count);
+    const emptyPct = fmtPct(s.empty_count, s.total_count);
+    const cls      = utilClass(s.util_rate);
+    const color    = s.util_rate < .5 ? 'var(--red)' : s.util_rate < .8 ? 'var(--yellow)' : 'var(--green)';
+    return `<tr>
+      <td>${esc(s.db_name)}</td>
+      <td>${esc(s.table_name)}</td>
+      <td style="font-family:monospace">${esc(s.field_name)}</td>
+      <td style="color:var(--text2)">${esc(s.field_type || '—')}</td>
+      <td class="num">
+        <div class="util-bar-wrap">
+          <span style="color:${color};font-family:monospace;font-size:11px;min-width:38px;text-align:right">${pct}%</span>
+          <div class="util-bar"><div class="util-bar-fill ${cls}" style="width:${pct}%"></div></div>
+        </div>
+      </td>
+      <td class="num">${nullPct}</td>
+      <td class="num">${emptyPct}</td>
+      <td class="num">${fmtCount(s.total_count)}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function collectFieldUtil() {
+  try {
+    await api.fieldUtilCollect();
+    toast('Field utilization collection triggered', 'ok');
+    setTimeout(() => loadFields(), 2000);
+  } catch(e) { toast(e.message, 'err'); }
+}
+
+// ── Optimize ──────────────────────────────────────────────────────────────
+
+async function loadOptTables() {
+  const target = document.getElementById('opt-target').value;
+  const db     = document.getElementById('opt-db').value;
+  if (!target) { toast('Select a target first', 'err'); return; }
+
+  setLoading('opt-body', 4);
+  try {
+    const d = await api.optimizeTables(target, db);
+    optTables = d.tables || [];
+    renderOptTables(optTables.map(t => ({...t, status: null})));
+    updateOptRunBtn();
+  } catch(e) { toast(e.message, 'err'); setEmpty('opt-body', 4, 'Error loading tables.'); }
+}
+
+function renderOptTables(rows) {
+  const body = document.getElementById('opt-body');
+  if (!rows.length) {
+    body.innerHTML = `<tr><td colspan="4" class="empty">No tables found for the selected target / database filter.</td></tr>`;
+    document.getElementById('opt-check-all').checked = false;
+    return;
+  }
+  body.innerHTML = rows.map((t, i) => {
+    const statusHtml = t.status == null ? ''
+      : t.status === 'running' ? '<span class="status-run"><span class="spin">↻</span> running…</span>'
+      : t.status.ok ? `<span class="status-ok">✓ ${fmtDurMS(t.status.duration_ms)}</span>`
+      : `<span class="status-err">✕ ${esc(t.status.error)}</span>`;
+    return `<tr id="opt-row-${i}">
+      <td><input type="checkbox" class="opt-chk" data-idx="${i}" onchange="updateOptRunBtn()" checked></td>
+      <td>${esc(t.db)}</td>
+      <td>${esc(t.table)}</td>
+      <td id="opt-status-${i}">${statusHtml}</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('opt-check-all').checked = true;
+  updateOptRunBtn();
+}
+
+function selectAllOpt(checked) {
+  document.querySelectorAll('.opt-chk').forEach(c => c.checked = checked);
+  document.getElementById('opt-check-all').checked = checked;
+  updateOptRunBtn();
+}
+
+function updateOptRunBtn() {
+  const selected = document.querySelectorAll('.opt-chk:checked').length;
+  const btn = document.getElementById('opt-run-btn');
+  btn.disabled = selected === 0;
+  const cnt = document.getElementById('opt-sel-count');
+  cnt.textContent = selected > 0 ? `${selected} table${selected>1?'s':''} selected` : '';
+}
+
+async function runOptimize() {
+  const target = document.getElementById('opt-target').value;
+  const selected = [...document.querySelectorAll('.opt-chk:checked')]
+    .map(c => parseInt(c.dataset.idx))
+    .filter(i => i >= 0 && i < optTables.length)
+    .map(i => [optTables[i].db, optTables[i].table]);
+
+  if (!selected.length) return;
+
+  const btn = document.getElementById('opt-run-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin">↻</span> Running…';
+
+  // Mark selected as running
+  document.querySelectorAll('.opt-chk:checked').forEach(c => {
+    const i = c.dataset.idx;
+    const statusCell = document.getElementById(`opt-status-${i}`);
+    if (statusCell) statusCell.innerHTML = '<span class="status-run"><span class="spin">↻</span> running…</span>';
+  });
+
+  try {
+    const d = await api.optimizeRun({target, tables: selected});
+    const results = d.results || [];
+    // Map results back by db+table
+    const resultMap = {};
+    results.forEach(r => { resultMap[`${r.db}.${r.table}`] = r; });
+
+    document.querySelectorAll('.opt-chk').forEach(c => {
+      const i = parseInt(c.dataset.idx);
+      const t = optTables[i];
+      if (!t) return;
+      const res = resultMap[`${t.db}.${t.table}`];
+      const statusCell = document.getElementById(`opt-status-${i}`);
+      if (!statusCell) return;
+      if (!res) { statusCell.innerHTML = ''; return; }
+      if (res.error) {
+        statusCell.innerHTML = `<span class="status-err">✕ ${esc(res.error)}</span>`;
+      } else {
+        statusCell.innerHTML = `<span class="status-ok">✓ ${fmtDurMS(res.duration_ms)}</span>`;
+      }
+    });
+    toast(`Optimization complete for ${results.length} table${results.length>1?'s':''}`, 'ok');
+  } catch(e) { toast(e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = 'Optimize Selected'; updateOptRunBtn(); }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+
+function setLoading(bodyId, cols) {
+  document.getElementById(bodyId).innerHTML =
+    `<tr><td colspan="${cols}" class="empty"><span class="spin">↻</span> Loading…</td></tr>`;
+}
+
+function setEmpty(bodyId, cols, msg) {
+  document.getElementById(bodyId).innerHTML =
+    `<tr><td colspan="${cols}" class="empty">${msg}</td></tr>`;
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────
+
+async function init() {
+  try {
+    const d = await api.targets();
+    targets = d.targets || [];
+    if (!targets.length) { toast('No targets configured in config file', 'err'); return; }
+
+    populateTargets(['st-target','ql-target','fu-target','opt-target'], targets[0].name);
+
+    // Load storage page by default
+    await loadStorageBatches(targets[0].name);
+    await loadStorage();
+
+    await refreshJobs();
+  } catch(e) { toast('Failed to connect to server: ' + e.message, 'err'); }
+}
+
+init();
+</script>
+</body>
+</html>

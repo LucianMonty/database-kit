@@ -59,7 +59,7 @@ func (p *PrinterSink) Emit(_ context.Context, r Report) error {
 	fmt.Fprintf(p.w, "Target: %s [%s]\n", r.TargetName, r.SourceType)
 	if hasPrev && len(r.Rows) > 0 && r.Rows[0].PrevCapturedAt != nil {
 		prev := r.Rows[0].PrevCapturedAt
-		elapsed := r.Rows[0].Elapsed
+		elapsed := r.Rows[0].ElapsedNS
 		fmt.Fprintf(p.w, "Snapshot: %s  |  Prev: %s  (%s ago)\n",
 			r.CapturedAt.Format("2006-01-02 15:04:05"),
 			prev.Format("2006-01-02 15:04:05"),

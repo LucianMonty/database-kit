@@ -48,32 +48,32 @@ func DefaultSortOptions() SortOptions {
 
 // Report 包含一次采集的完整报告数据。
 type Report struct {
-	TargetName string
-	SourceType string
-	CapturedAt time.Time
-	Rows       []ReportRow
+	TargetName string      `json:"target_name"`
+	SourceType string      `json:"source_type"`
+	CapturedAt time.Time   `json:"captured_at"`
+	Rows       []ReportRow `json:"rows"`
 }
 
 // ReportRow 是单张表的当前值与 diff 信息。
 // Delta* 为 nil 表示无历史数据（首次运行）。
 type ReportRow struct {
-	DBName    string
-	TableName string
+	DBName    string `json:"db_name"`
+	TableName string `json:"table_name"`
 
-	RowCount   int64
-	DiskBytes  int64
-	RawBytes   int64
-	IndexBytes *int64 // nil = 数据源不支持
-	FreeBytes  *int64 // nil = 数据源不支持或 MongoDB < 4.4
+	RowCount   int64  `json:"row_count"`
+	DiskBytes  int64  `json:"disk_bytes"`
+	RawBytes   int64  `json:"raw_bytes"`
+	IndexBytes *int64 `json:"index_bytes"` // nil = 数据源不支持
+	FreeBytes  *int64 `json:"free_bytes"`  // nil = 数据源不支持或 MongoDB < 4.4
 
-	DeltaRowCount   *int64
-	DeltaDiskBytes  *int64
-	DeltaRawBytes   *int64
-	DeltaIndexBytes *int64
-	DeltaFreeBytes  *int64
+	DeltaRowCount   *int64 `json:"delta_row_count,omitempty"`
+	DeltaDiskBytes  *int64 `json:"delta_disk_bytes,omitempty"`
+	DeltaRawBytes   *int64 `json:"delta_raw_bytes,omitempty"`
+	DeltaIndexBytes *int64 `json:"delta_index_bytes,omitempty"`
+	DeltaFreeBytes  *int64 `json:"delta_free_bytes,omitempty"`
 
-	PrevCapturedAt *time.Time
-	Elapsed        *time.Duration
+	PrevCapturedAt *time.Time     `json:"prev_captured_at,omitempty"`
+	ElapsedNS      *time.Duration `json:"elapsed_ns,omitempty"`
 }
 
 // Build 将当前指标与上次快照合并为 Report。
@@ -115,7 +115,7 @@ func Build(
 			t := prev.CapturedAt
 			row.PrevCapturedAt = &t
 			elapsed := capturedAt.Sub(prev.CapturedAt)
-			row.Elapsed = &elapsed
+			row.ElapsedNS = &elapsed
 		}
 		rows = append(rows, row)
 	}

@@ -44,6 +44,13 @@ func openStore(db *sql.DB) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// truncateTarget 删除指定 target 的全部查询日志，用于快照式数据源（如 pg_stat_statements）
+// 在每次采集前以最新快照替换旧数据，防止无限累积。
+func (s *Store) truncateTarget(ctx context.Context, targetName string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM query_logs WHERE target_name = ?`, targetName)
+	return err
+}
+
 func (s *Store) nextBatchID(ctx context.Context, targetName string) (int, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT COALESCE(MAX(batch_id), 0) + 1 FROM query_logs WHERE target_name = ?`,

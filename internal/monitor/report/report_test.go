@@ -50,8 +50,8 @@ func TestBuild_WithPrev(t *testing.T) {
 	if row.DeltaDiskBytes == nil || *row.DeltaDiskBytes != 88 {
 		t.Errorf("DeltaDiskBytes = %v, want 88", row.DeltaDiskBytes)
 	}
-	if row.Elapsed == nil || *row.Elapsed != time.Hour {
-		t.Errorf("Elapsed = %v, want 1h", row.Elapsed)
+	if row.ElapsedNS == nil || *row.ElapsedNS != time.Hour {
+		t.Errorf("Elapsed = %v, want 1h", row.ElapsedNS)
 	}
 }
 
@@ -64,7 +64,7 @@ func TestBuild_NoPrev(t *testing.T) {
 	if row.DeltaRowCount != nil {
 		t.Error("DeltaRowCount should be nil for first run")
 	}
-	if row.Elapsed != nil {
+	if row.ElapsedNS != nil {
 		t.Error("Elapsed should be nil for first run")
 	}
 }

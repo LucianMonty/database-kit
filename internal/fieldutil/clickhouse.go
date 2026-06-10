@@ -123,38 +123,43 @@ ORDER BY position`,
 
 // analyzeTable 构建并执行单张表的字段利用率聚合查询。
 func (a *CHAnalyzer) analyzeTable(ctx context.Context, conn ch.Conn, db, table, timeCol string, since time.Time, cols []columnInfo) ([]FieldStat, error) {
-	// 构建 SELECT 表达式：每个 Nullable 列计 null，每个 String 列计 empty
+	// 构建 SELECT 表达式：每个 Nullable 列计 null，每个 String 列计 empty。
+	// 用直接索引（nullIdx / emptyIdx）追踪每列对应的 countIf 位置，
+	// 避免事后重新解析 SQL 字符串。
 	var selects []string
-	selects = append(selects, "count() AS __total__")
+	selects = append(selects, "count()")
 
 	type colCheck struct {
-		col        columnInfo
-		nullAlias  string
-		emptyAlias string
+		col      columnInfo
+		nullIdx  int // counts[] 中 null 计数的下标，-1 表示不适用
+		emptyIdx int // counts[] 中 empty 计数的下标，-1 表示不适用
 	}
 	var checks []colCheck
+	nCounters := 0
 
 	for _, col := range cols {
-		cc := colCheck{col: col}
-		safe := fmt.Sprintf("`%s`", col.Name)
+		cc := colCheck{col: col, nullIdx: -1, emptyIdx: -1}
+		safe := chQuoteIdent(col.Name)
 
 		if isNullable(col.Type) {
-			cc.nullAlias = "__null__" + col.Name
-			selects = append(selects, fmt.Sprintf("countIf(isNull(%s)) AS `%s`", safe, cc.nullAlias))
+			selects = append(selects, fmt.Sprintf("countIf(isNull(%s))", safe))
+			cc.nullIdx = nCounters
+			nCounters++
 		}
 		if isStringType(col.Type) {
-			cc.emptyAlias = "__empty__" + col.Name
 			if isNullable(col.Type) {
 				// Nullable String：排除 NULL 后再判空，避免双重计数
 				selects = append(selects, fmt.Sprintf(
-					"countIf(NOT isNull(%s) AND empty(assumeNotNull(%s))) AS `%s`",
-					safe, safe, cc.emptyAlias,
+					"countIf(NOT isNull(%s) AND empty(assumeNotNull(%s)))",
+					safe, safe,
 				))
 			} else {
-				selects = append(selects, fmt.Sprintf("countIf(empty(%s)) AS `%s`", safe, cc.emptyAlias))
+				selects = append(selects, fmt.Sprintf("countIf(empty(%s))", safe))
 			}
+			cc.emptyIdx = nCounters
+			nCounters++
 		}
-		if cc.nullAlias != "" || cc.emptyAlias != "" {
+		if cc.nullIdx != -1 || cc.emptyIdx != -1 {
 			checks = append(checks, cc)
 		}
 	}
@@ -166,11 +171,11 @@ func (a *CHAnalyzer) analyzeTable(ctx context.Context, conn ch.Conn, db, table, 
 	// WHERE 子句：有时间列则过滤最近数据
 	where := ""
 	if timeCol != "" {
-		where = fmt.Sprintf("WHERE `%s` >= toDateTime('%s')", timeCol, since.UTC().Format("2006-01-02 15:04:05"))
+		where = fmt.Sprintf("WHERE %s >= toDateTime('%s')", chQuoteIdent(timeCol), since.UTC().Format("2006-01-02 15:04:05"))
 	}
 
-	query := fmt.Sprintf("SELECT %s FROM `%s`.`%s` %s",
-		strings.Join(selects, ", "), db, table, where)
+	query := fmt.Sprintf("SELECT %s FROM %s.%s %s",
+		strings.Join(selects, ", "), chQuoteIdent(db), chQuoteIdent(table), where)
 
 	rows, err := conn.Query(ctx, query)
 	if err != nil {
@@ -182,27 +187,16 @@ func (a *CHAnalyzer) analyzeTable(ctx context.Context, conn ch.Conn, db, table, 
 		return nil, rows.Err()
 	}
 
-	// 动态扫描：1 个 total + N 个计数列
-	ptrs := make([]interface{}, 1+len(selects)-1)
+	// 动态扫描：1 个 total + nCounters 个计数列
+	ptrs := make([]interface{}, 1+nCounters)
 	var total uint64
 	ptrs[0] = &total
-	counts := make([]uint64, len(selects)-1)
+	counts := make([]uint64, nCounters)
 	for i := range counts {
 		ptrs[i+1] = &counts[i]
 	}
 	if err := rows.Scan(ptrs...); err != nil {
 		return nil, fmt.Errorf("scan analyze result: %w", err)
-	}
-
-	// 建立别名 → 计数值的映射
-	aliasIdx := make(map[string]int, len(selects)-1)
-	for i, sel := range selects[1:] {
-		// 解析 "... AS `alias`" 中的 alias
-		parts := strings.Split(sel, " AS `")
-		if len(parts) == 2 {
-			alias := strings.TrimSuffix(parts[1], "`")
-			aliasIdx[alias] = i
-		}
 	}
 
 	var stats []FieldStat
@@ -214,15 +208,11 @@ func (a *CHAnalyzer) analyzeTable(ctx context.Context, conn ch.Conn, db, table, 
 			FieldType:  cc.col.Type,
 			TotalCount: int64(total),
 		}
-		if cc.nullAlias != "" {
-			if idx, ok := aliasIdx[cc.nullAlias]; ok {
-				st.NullCount = int64(counts[idx])
-			}
+		if cc.nullIdx >= 0 {
+			st.NullCount = int64(counts[cc.nullIdx])
 		}
-		if cc.emptyAlias != "" {
-			if idx, ok := aliasIdx[cc.emptyAlias]; ok {
-				st.EmptyCount = int64(counts[idx])
-			}
+		if cc.emptyIdx >= 0 {
+			st.EmptyCount = int64(counts[cc.emptyIdx])
 		}
 		st.UtilRate = utilRate(st.TotalCount, st.NullCount+st.EmptyCount)
 		stats = append(stats, st)
@@ -254,12 +244,27 @@ func isNullable(colType string) bool {
 
 func isStringType(colType string) bool {
 	t := colType
-	// 剥离 Nullable(...) 和 LowCardinality(...)
-	t = strings.TrimPrefix(t, "Nullable(")
-	t = strings.TrimSuffix(t, ")")
-	t = strings.TrimPrefix(t, "LowCardinality(")
-	t = strings.TrimSuffix(t, ")")
+	// 迭代剥离 LowCardinality( 和 Nullable( 包装，支持任意嵌套顺序：
+	// Nullable(String)、LowCardinality(String)、LowCardinality(Nullable(String))、
+	// Nullable(LowCardinality(String)) 等均可正确识别。
+	for {
+		prev := t
+		if after, ok := strings.CutPrefix(t, "LowCardinality("); ok {
+			t = strings.TrimSuffix(after, ")")
+		}
+		if after, ok := strings.CutPrefix(t, "Nullable("); ok {
+			t = strings.TrimSuffix(after, ")")
+		}
+		if t == prev {
+			break
+		}
+	}
 	return strings.HasPrefix(t, "String") || strings.HasPrefix(t, "FixedString")
+}
+
+// chQuoteIdent 用反引号包裹 ClickHouse 标识符，内部反引号以双写形式转义。
+func chQuoteIdent(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
 
 func utilRate(total, invalid int64) float64 {

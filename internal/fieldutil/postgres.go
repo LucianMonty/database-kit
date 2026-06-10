@@ -66,8 +66,9 @@ func (a *PGAnalyzer) listTables(ctx context.Context, conn *pgx.Conn) ([][2]strin
 SELECT table_schema, table_name
 FROM information_schema.tables
 WHERE table_type = 'BASE TABLE'
-  AND table_schema NOT IN ('information_schema', 'pg_catalog')
+  AND table_schema NOT IN ('information_schema', 'pg_catalog', 'pg_toast')
   AND table_schema NOT LIKE 'pg_temp%'
+  AND table_schema NOT LIKE 'pg_toast_temp%'
 ORDER BY table_schema, table_name`)
 	if err != nil {
 		return nil, fmt.Errorf("list tables: %w", err)

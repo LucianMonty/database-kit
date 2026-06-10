@@ -3,6 +3,7 @@ package optimize
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"database-kit/internal/monitor/config"
@@ -33,8 +34,9 @@ func (o *PGOptimizer) Tables(ctx context.Context, dbFilter []string) ([][2]strin
 SELECT table_schema, table_name
 FROM information_schema.tables
 WHERE table_type = 'BASE TABLE'
-  AND table_schema NOT IN ('information_schema', 'pg_catalog')
+  AND table_schema NOT IN ('information_schema', 'pg_catalog', 'pg_toast')
   AND table_schema NOT LIKE 'pg_temp%'
+  AND table_schema NOT LIKE 'pg_toast_temp%'
 ORDER BY table_schema, table_name`)
 	if err != nil {
 		return nil, fmt.Errorf("list tables: %w", err)
@@ -71,5 +73,5 @@ func (o *PGOptimizer) Optimize(ctx context.Context, schema, table string) (time.
 }
 
 func pgOptQuoteIdent(name string) string {
-	return `"` + name + `"`
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
